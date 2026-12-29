@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Sidebar } from "@/components/Sidebar";
 import { Topbar } from "@/components/Topbar";
 import FilterPanel from "@/components/Filterpanel";
+import type { StationFeature } from "@/components/MapStage";
 
 const MapStage = dynamic(() => import("@/components/MapStage"), {
   ssr: false,
@@ -16,11 +17,14 @@ type CountryOption = {
 };
 
 export default function Page() {
-  // ✅ ONLY FIX: fallback added (NO logic/UI change)
-  const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
+  const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000";
 
   const [stationCount, setStationCount] = useState(0);
   const [refreshKey, setRefreshKey] = useState(0);
+
+  // Slide-over panel hidden on initial load; opens on marker click or button toggle
+  const [isPanelOpen, setIsPanelOpen] = useState(false);
+  const [selectedStation, setSelectedStation] = useState<StationFeature | null>(null);
 
   const [filters, setFilters] = useState({
     level: "ALL",
@@ -29,7 +33,6 @@ export default function Page() {
   });
 
   const [operatorId, setOperatorId] = useState<number | null>(null);
-
   const [backendMetrics, setBackendMetrics] = useState<any>(null);
   const [countries, setCountries] = useState<CountryOption[]>([]);
   const [topOperators, setTopOperators] = useState<any[]>([]);
@@ -37,6 +40,11 @@ export default function Page() {
 
   const triggerRefresh = () => {
     setRefreshKey((prev) => prev + 1);
+  };
+
+  const handleSelectStation = (station: StationFeature) => {
+    setSelectedStation(station);
+    setIsPanelOpen(true);
   };
 
   useEffect(() => {
@@ -49,9 +57,8 @@ export default function Page() {
         setBackendMetrics(null);
       }
     };
-
     fetchMetrics();
-  }, [refreshKey]);
+  }, [refreshKey, API]);
 
   useEffect(() => {
     const fetchCountries = async () => {
@@ -61,41 +68,32 @@ export default function Page() {
         setCountries(data);
       } catch {}
     };
-
     fetchCountries();
-  }, []);
+  }, [API]);
 
   useEffect(() => {
     const fetchOperator = async () => {
       const q = filters.operator?.trim();
-
       if (!q) {
         setOperatorId(null);
         return;
       }
 
       try {
-        const res = await fetch(
-          `${API}/api/filters/operators?q=${q}`
-        );
-
+        const res = await fetch(`${API}/api/filters/operators?q=${q}`);
         if (!res.ok) {
           setOperatorId(null);
           return;
         }
-
         const data = await res.json();
-
         if (!Array.isArray(data) || data.length === 0) {
           setOperatorId(null);
           return;
         }
 
         const exact = data.find(
-          (op: any) =>
-            op.operator_name?.toLowerCase() === q.toLowerCase()
+          (op: any) => op.operator_name?.toLowerCase() === q.toLowerCase()
         );
-
         if (exact) {
           setOperatorId(exact.operator_id);
           return;
@@ -104,27 +102,23 @@ export default function Page() {
         const startsWith = data.find((op: any) =>
           op.operator_name?.toLowerCase().startsWith(q.toLowerCase())
         );
-
         if (startsWith) {
           setOperatorId(startsWith.operator_id);
           return;
         }
 
         setOperatorId(data[0].operator_id);
-
       } catch {
         setOperatorId(null);
       }
     };
-
     fetchOperator();
-  }, [filters.operator]);
+  }, [filters.operator, API]);
 
   useEffect(() => {
     const fetchTopOperators = async () => {
       try {
         let url = `${API}/api/top-operators`;
-
         const params = new URLSearchParams();
 
         if (filters.region.length > 0) {
@@ -151,15 +145,13 @@ export default function Page() {
         setTopOperators([]);
       }
     };
-
     fetchTopOperators();
-  }, [filters, operatorId]);
+  }, [filters, operatorId, API]);
 
   useEffect(() => {
     const fetchTotal = async () => {
       try {
         let url = `${API}/api/stations/count`;
-
         const params = new URLSearchParams();
 
         if (filters.region.length > 0) {
@@ -181,18 +173,15 @@ export default function Page() {
 
         const res = await fetch(url);
         const data = await res.json();
-
         setFilteredTotal(data?.total ?? 0);
       } catch {
         setFilteredTotal(null);
       }
     };
-
     fetchTotal();
-  }, [filters, operatorId]);
+  }, [filters, operatorId, API]);
 
-  const isFiltered =
-    filters.region.length > 0 || operatorId !== null;
+  const isFiltered = filters.region.length > 0 || operatorId !== null;
 
   const totalStations = isFiltered
     ? filteredTotal ?? 0
@@ -200,36 +189,47 @@ export default function Page() {
 
   const networkDensity =
     backendMetrics?.countries && backendMetrics?.countries > 0
-      ? Math.floor(
-          (backendMetrics.total_stations || 0) /
-          backendMetrics.countries
-        )
+      ? Math.floor((backendMetrics.total_stations || 0) / backendMetrics.countries)
       : 0;
 
   const metrics = {
     total_stations: totalStations,
-
     dc_fast: isFiltered
       ? Math.floor(totalStations * 0.6)
       : backendMetrics?.public_access ?? Math.floor(stationCount * 0.6),
-
     operators: isFiltered
       ? topOperators.length
       : backendMetrics?.operators ?? 0,
-
     countries: networkDensity,
   };
 
   return (
-    <div className="w-screen h-screen bg-dex-surface text-white flex flex-col overflow-hidden">
+    <main className="relative w-screen h-screen bg-[#030712] text-white overflow-hidden">
+      {/* 100% Full-Screen Spatial Map Stage */}
+      <div className="fixed inset-0 w-screen h-screen z-0">
+        <MapStage
+          key={refreshKey}
+          onCountChange={setStationCount}
+          onSelectStation={handleSelectStation}
+          filters={{
+            ...filters,
+            operator: operatorId ? operatorId.toString() : "",
+          }}
+        />
+      </div>
 
+      {/* Minimalist Transparent Header + (i) Metadata Modal */}
       <Topbar
         stationCount={stationCount}
         dataSource="OpenChargeMap"
         isLoading={!backendMetrics}
+        isPanelOpen={isPanelOpen}
+        onTogglePanel={() => setIsPanelOpen((prev) => !prev)}
+        totalDatasetCount={backendMetrics?.total_stations ?? 0}
       />
 
-      <div className="absolute top-16 left-6 z-50">
+      {/* Floating Filter Overlay */}
+      <div className="fixed top-18 left-5 z-30" style={{ top: "4.5rem" }}>
         <FilterPanel
           filters={filters}
           onChange={setFilters}
@@ -237,26 +237,28 @@ export default function Page() {
         />
       </div>
 
-      <div className="flex flex-1 w-full h-full">
-
-        <div className="flex-1 h-full bg-dex-surface">
-          <MapStage
-            key={refreshKey}
-            onCountChange={setStationCount}
-            filters={{
-              ...filters,
-              operator: operatorId ? operatorId.toString() : "",
-            }}
-          />
-        </div>
-
-        <Sidebar
-          metrics={metrics}
-          onRefresh={triggerRefresh}
-          topOperators={topOperators}
-        />
-
+      {/* Visible Developer Signature Badge */}
+            {/* Visible Developer Signature Badge */}
+      <div className="fixed bottom-12 left-5 z-30 glass px-3.5 py-2 rounded-xl pointer-events-none">
+        <p className="font-mono text-[10px] text-amber-400/90 tracking-wider">
+          Designed and transformed by:
+        </p>
+        <p className="text-xs font-semibold text-white">
+          Ajay N Vijayan · <span className="text-amber-300 font-mono text-[11px]">Real Rails - Batch 7</span>
+        </p>
       </div>
-    </div>
+
+      {/* Dynamic Slide-Over Intelligence Panel */}
+      <Sidebar
+        isOpen={isPanelOpen}
+        onClose={() => setIsPanelOpen(false)}
+        selectedStation={selectedStation}
+        onClearStation={() => setSelectedStation(null)}
+        activeFilters={filters}
+        metrics={metrics}
+        onRefresh={triggerRefresh}
+        topOperators={topOperators}
+      />
+    </main>
   );
 }
