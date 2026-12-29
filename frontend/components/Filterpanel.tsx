@@ -44,7 +44,6 @@ export default function FilterPanel({
     );
   }, [countryOptions, searchTerm]);
 
-  // ✅ SINGLE SELECT (minimal change)
   const toggleCountry = (id: string) => {
     onChange({
       ...filters,
@@ -55,44 +54,36 @@ export default function FilterPanel({
   const selectedCount = filters.region.length;
 
   const selectedLabel = useMemo(() => {
-    if (selectedCount === 0) return "Select Country";
+    if (selectedCount === 0) return "Filter by Country";
 
     const selected = countryOptions.find(
       (c) => String(c.country_id) === filters.region[0]
     );
 
-    return selected?.country_name || "Select Country";
-  }, [filters.region, countryOptions]);
+    return selected?.country_name || "Filter by Country";
+  }, [filters.region, countryOptions, selectedCount]);
 
   return (
-    <div className="bg-[#0B1117]/90 backdrop-blur-md border border-[#1F2937] px-4 py-3 rounded-lg flex gap-3 items-center z-50">
-        
+    <div className="glass px-3.5 py-2.5 rounded-xl flex flex-wrap gap-2.5 items-center z-30">
       <div className="relative" ref={dropdownRef}>
         <button
           onClick={() => setIsOpen(!isOpen)}
-          className={`text-xs px-3 py-1.5 rounded w-56 text-left flex justify-between items-center transition
-          
-          ${
+          className={`text-xs px-3 py-1.5 rounded-lg w-52 text-left flex justify-between items-center transition ${
             selectedCount > 0
-              ? "bg-[#030712] border border-[#38BDF8] text-[#38BDF8] shadow-[0_0_8px_rgba(56,189,248,0.4)]"
-              : "bg-[#030712] border border-[#1F2937] text-[#E5E7EB]"
+              ? "bg-[#030712]/90 border border-amber-500 text-amber-400 shadow-[0_0_10px_rgba(245,158,11,0.35)]"
+              : "bg-[#030712]/80 border border-slate-800 text-slate-200 hover:border-amber-500/50"
           }`}
         >
-          <span className="truncate">
-            {selectedLabel}
-          </span>
-
-          <span className="text-[10px] opacity-50">
-            {isOpen ? "▲" : "▼"}
-          </span>
+          <span className="truncate">{selectedLabel}</span>
+          <span className="text-[10px] opacity-60">{isOpen ? "▲" : "▼"}</span>
         </button>
 
         {isOpen && (
-          <div className="absolute top-11 left-0 w-64 bg-[#0D141C] border border-[#1F2937] rounded shadow-2xl flex flex-col">
+          <div className="absolute top-11 left-0 w-64 bg-[#080D16]/95 backdrop-blur-xl border border-amber-500/30 rounded-xl shadow-2xl flex flex-col overflow-hidden animate-slide-in">
             <input
               autoFocus
               placeholder="Search countries..."
-              className="p-2.5 text-xs bg-[#161B22] border-b border-[#1F2937] outline-none text-white"
+              className="p-2.5 text-xs bg-[#0F172A] border-b border-slate-800 outline-none text-white placeholder-slate-500"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
@@ -103,13 +94,13 @@ export default function FilterPanel({
                 return (
                   <label
                     key={id}
-                    className="flex items-center gap-2 px-3 py-2 hover:bg-[#1F2937] cursor-pointer text-xs text-gray-300 rounded"
+                    className="flex items-center gap-2 px-3 py-2 hover:bg-amber-500/10 cursor-pointer text-xs text-slate-200 rounded-lg"
                   >
                     <input
                       type="checkbox"
                       checked={filters.region.includes(id)}
                       onChange={() => toggleCountry(id)}
-                      className="accent-[#38BDF8]"
+                      className="accent-amber-500"
                     />
                     {c.country_name}
                   </label>
@@ -120,18 +111,15 @@ export default function FilterPanel({
         )}
       </div>
 
-      {/* ✅ OPERATOR → SAME BLUE STYLE WHEN ACTIVE */}
       <input
-        placeholder="Search operator"
+        placeholder="Search operator..."
         value={filters.operator}
         onChange={(e) => onChange({ ...filters, operator: e.target.value })}
-        className={`text-xs px-3 py-1.5 rounded w-48 transition-all duration-200
-          ${
-            filters.operator && filters.operator !== ""
-              ? "bg-[#030712] border border-[#38BDF8] text-[#38BDF8] shadow-[0_0_8px_rgba(56,189,248,0.4)]"
-              : "bg-[#030712] border border-[#1F2937] text-[#E5E7EB]"
-          }
-        `}
+        className={`text-xs px-3 py-1.5 rounded-lg w-48 outline-none transition-all duration-200 ${
+          filters.operator && filters.operator !== ""
+            ? "bg-[#030712]/90 border border-amber-500 text-amber-400 shadow-[0_0_10px_rgba(245,158,11,0.35)]"
+            : "bg-[#030712]/80 border border-slate-800 text-slate-200 placeholder-slate-500 focus:border-amber-500/60"
+        }`}
       />
     </div>
   );

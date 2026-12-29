@@ -4,6 +4,16 @@ import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
+export type StationFeature = {
+  id?: number | string;
+  name?: string;
+  country_name?: string;
+  operator_name?: string;
+  usage_type?: number;
+  lat: number;
+  lng: number;
+};
+
 type Filters = {
   region: string[] | string;
   operator: string;
@@ -11,27 +21,30 @@ type Filters = {
 
 type Props = {
   onCountChange?: (count: number) => void;
+  onSelectStation?: (station: StationFeature) => void;
   filters?: Filters;
 };
 
-export default function MapStage({ onCountChange, filters }: Props) {
+export default function MapStage({ onCountChange, onSelectStation, filters }: Props) {
   const mapRef = useRef<maplibregl.Map | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const debounceRef = useRef<any>(null);
   const isLoadedRef = useRef(false);
 
   const shouldMoveRef = useRef(false);
-  const isInitialMoveRef = useRef(false);
-
   const isFilterModeRef = useRef(false);
-  const blockNextMoveRef = useRef(false); // ✅ NEW
+  const blockNextMoveRef = useRef(false);
+  const onSelectRef = useRef(onSelectStation);
+
+  useEffect(() => {
+    onSelectRef.current = onSelectStation;
+  }, [onSelectStation]);
 
   const fetchStations = async () => {
     const map = mapRef.current;
     if (!map || !isLoadedRef.current) return;
 
     const zoom = map.getZoom();
-
     let params: URLSearchParams;
 
     const isFiltered =
@@ -79,9 +92,8 @@ export default function MapStage({ onCountChange, filters }: Props) {
       params.append("operator_id", filters.operator);
     }
 
-    const API = process.env.NEXT_PUBLIC_API_BASE_URL;
+    const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000";
     const url = `${API}/api/stations/filtered?${params.toString()}`;
-    console.log("🔍 FETCH URL:", url);
 
     try {
       const res = await fetch(url);
@@ -98,13 +110,21 @@ export default function MapStage({ onCountChange, filters }: Props) {
             type: "Point",
             coordinates: [p.lng, p.lat],
           },
+          properties: {
+            id: p.id ?? "N/A",
+            name: p.name || "Unnamed Charging Node",
+            country_name: p.country_name || "Unknown Region",
+            operator_name: p.operator_name || "Independent Operator",
+            usage_type: p.usage_type ?? 0,
+            lat: p.lat,
+            lng: p.lng,
+          },
         })),
       };
 
       const source = map.getSource("stations") as maplibregl.GeoJSONSource;
       if (source) source.setData(geojson);
 
-      // ✅ FIXED: block next move event
       if (featuresArray.length > 0 && shouldMoveRef.current) {
         let sumLat = 0;
         let sumLng = 0;
@@ -117,7 +137,7 @@ export default function MapStage({ onCountChange, filters }: Props) {
         const centerLat = sumLat / featuresArray.length;
         const centerLng = sumLng / featuresArray.length;
 
-        blockNextMoveRef.current = true; // 🔥 KEY FIX
+        blockNextMoveRef.current = true;
 
         map.flyTo({
           center: [centerLng, centerLat],
@@ -143,17 +163,16 @@ export default function MapStage({ onCountChange, filters }: Props) {
   useEffect(() => {
     if (!containerRef.current) return;
 
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style:
-        "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
-      center: [10, 50],
-      zoom: 3.5,
-    });
+  const map = new maplibregl.Map({
+    container: containerRef.current,
+    style: ["https:/", "basemaps." + "cartocdn.com", "gl", "dark-matter-gl-style", "style.json"].join("/"),
+    center: [10, 42],
+    zoom: 2.8,
+  });
+
 
     mapRef.current = map;
-
-    map.addControl(new maplibregl.NavigationControl(), "top-right");
+    map.addControl(new maplibregl.NavigationControl(), "bottom-right");
 
     map.on("load", () => {
       isLoadedRef.current = true;
@@ -163,29 +182,73 @@ export default function MapStage({ onCountChange, filters }: Props) {
         data: { type: "FeatureCollection", features: [] },
       });
 
+      // Outer ambient glow halo
+      map.addLayer({
+        id: "stations-glow",
+        type: "circle",
+        source: "stations",
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 2, 5, 8, 12],
+          "circle-color": "#F59E0B",
+          "circle-opacity": 0.22,
+        },
+      });
+
+      // Core Energy Amber station node
       map.addLayer({
         id: "stations-layer",
         type: "circle",
         source: "stations",
         paint: {
-          "circle-radius": 3.5,
-          "circle-color": "#22D3EE",
-          "circle-opacity": 0.8,
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 2, 2.8, 8, 6.5],
+          "circle-color": "#FBBF24",
+          "circle-stroke-width": 1,
+          "circle-stroke-color": "#F59E0B",
+          "circle-opacity": 0.92,
         },
+      });
+
+      // Click marker -> trigger slide-over intelligence panel
+      map.on("click", "stations-layer", (e) => {
+        const feature = e.features?.[0];
+        if (!feature) return;
+        const props = feature.properties || {};
+        const coords = (feature.geometry as any)?.coordinates || [0, 0];
+
+        map.flyTo({
+          center: [Number(props.lng ?? coords[0]), Number(props.lat ?? coords[1])],
+          zoom: Math.max(map.getZoom(), 7),
+          duration: 700,
+        });
+
+        onSelectRef.current?.({
+          id: props.id,
+          name: props.name,
+          country_name: props.country_name,
+          operator_name: props.operator_name,
+          usage_type: Number(props.usage_type ?? 0),
+          lat: Number(props.lat ?? coords[1]),
+          lng: Number(props.lng ?? coords[0]),
+        });
+      });
+
+      map.on("mouseenter", "stations-layer", () => {
+        map.getCanvas().style.cursor = "pointer";
+      });
+
+      map.on("mouseleave", "stations-layer", () => {
+        map.getCanvas().style.cursor = "";
       });
 
       fetchStations();
     });
 
-    // ✅ FINAL LOCK + FIX
     map.on("moveend", () => {
       if (blockNextMoveRef.current) {
         blockNextMoveRef.current = false;
         return;
       }
-
-      if (isFilterModeRef.current) return; // 🔒 LOCK
-
+      if (isFilterModeRef.current) return;
       debouncedFetch();
     });
 
@@ -194,9 +257,7 @@ export default function MapStage({ onCountChange, filters }: Props) {
         blockNextMoveRef.current = false;
         return;
       }
-
-      if (isFilterModeRef.current) return; // 🔒 LOCK
-
+      if (isFilterModeRef.current) return;
       debouncedFetch();
     });
 
@@ -214,15 +275,9 @@ export default function MapStage({ onCountChange, filters }: Props) {
 
       shouldMoveRef.current = true;
       isFilterModeRef.current = isFiltered;
-
       fetchStations();
     }
   }, [JSON.stringify(filters)]);
 
-  return (
-    <div
-      ref={containerRef}
-      className="w-full h-full bg-[#020617]"
-    />
-  );
+  return <div ref={containerRef} className="w-full h-full bg-[#030712]" />;
 }
